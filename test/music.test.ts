@@ -51,7 +51,7 @@ describe('music_play end-to-end (fake fetch)', () => {
     playlists: { items: [{ uri: 'spotify:playlist:p', name: 'Cooking Music' }] }
   }
 
-  it('default priority track→artist→playlist; PUT play with uris; answer names the track', async () => {
+  it('default priority track→artist→playlist; track WITHOUT album → uris; answer names the track', async () => {
     const { fetch, requests } = makeFakeFetch([deviceRoute([{ id: 'spotify-device-564', name: 'VK Capsula #564' }]), searchRoute(SEARCH), commandRoute()])
     const registry = await freshRegistry(fetch)
     const result = await dispatchFunction(registry, 'music_play', { query: 'Queen' }, { deviceId: ':c:d:capsula_mini:test-564' })
@@ -61,6 +61,92 @@ describe('music_play end-to-end (fake fetch)', () => {
     ok(play !== undefined && play.method === 'PUT')
     ok(play.body === JSON.stringify({ uris: ['spotify:track:abc'] }))
     ok(play.url.includes('device_id=spotify-device-564'))
+  })
+
+  it('track WITH album → album context + offset (fallback when radio search yields nothing new)', async () => {
+    const { fetch, requests } = makeFakeFetch([
+      deviceRoute([{ id: 'spotify-device-564', name: 'VK Capsula #564' }]),
+      searchRoute({ tracks: { items: [{ uri: 'spotify:track:abc', name: 'Bohemian Rhapsody', artists: [{ name: 'Queen' }], album: { uri: 'spotify:album:night' } }] } }),
+      commandRoute()
+    ])
+    const registry = await freshRegistry(fetch)
+    const result = await dispatchFunction(registry, 'music_play', { query: 'Bohemian Rhapsody', type: 'track' }, { deviceId: ':c:d:capsula_mini:test-564' })
+    ok(result.ok && result.response === 'Играет: Bohemian Rhapsody — Queen')
+    const play = requests.find(request => request.url.includes('/v1/me/player/play'))
+    ok(play !== undefined)
+    ok(play.body === JSON.stringify({ context_uri: 'spotify:album:night', offset: { uri: 'spotify:track:abc' } }))
+  })
+
+  it('track radio: uris = seed + artist tracks (recommendations API is dead — search is the source)', async () => {
+    const { fetch, requests } = makeFakeFetch([
+      deviceRoute([{ id: 'spotify-device-564', name: 'VK Capsula #564' }]),
+      {
+        match: url => url.pathname === '/v1/search',
+        respond: url => {
+          const q = url.searchParams.get('q') ?? ''
+          ok(url.searchParams.get('type') === 'track')
+          if (q === 'Bohemian Rhapsody') {
+            return new Response(JSON.stringify({ tracks: { items: [{ uri: 'spotify:track:seed', name: 'Bohemian Rhapsody', artists: [{ name: 'Queen' }] }] } }), { status: 200, headers: { 'content-type': 'application/json' } })
+          }
+          // radio search: по имени артиста
+          return new Response(JSON.stringify({ tracks: { items: [
+            { uri: 'spotify:track:seed', name: 'Bohemian Rhapsody', artists: [{ name: 'Queen' }] },
+            null,
+            { uri: 'spotify:track:r1', name: 'Killer Queen', artists: [{ name: 'Queen' }] },
+            { uri: 'spotify:track:r2', name: 'The Show Must Go On', artists: [{ name: 'Queen' }] }
+          ] } }), { status: 200, headers: { 'content-type': 'application/json' } })
+        }
+      },
+      commandRoute()
+    ])
+    const registry = await freshRegistry(fetch)
+    const result = await dispatchFunction(registry, 'music_play', { query: 'Bohemian Rhapsody', type: 'track' }, { deviceId: ':c:d:capsula_mini:test-564' })
+    ok(result.ok && result.response === 'Играет: Bohemian Rhapsody — Queen')
+    const play = requests.find(request => request.url.includes('/v1/me/player/play'))
+    ok(play !== undefined)
+    ok(play.body === JSON.stringify({ uris: ['spotify:track:seed', 'spotify:track:r1', 'spotify:track:r2'] }))
+  })
+
+  it('radio search failure → falls back to album context, music still plays', async () => {
+    const { fetch, requests } = makeFakeFetch([
+      deviceRoute([{ id: 'spotify-device-564', name: 'VK Capsula #564' }]),
+      searchRoute({ tracks: { items: [{ uri: 'spotify:track:abc', name: 'X', artists: [{ name: 'Y' }], album: { uri: 'spotify:album:a' } }] } }),
+      {
+        // второй поиск (радио) — 500
+        match: url => url.pathname === '/v1/search' && (url.searchParams.get('q') ?? '') === 'Y',
+        respond: () => new Response('{}', { status: 500, headers: { 'content-type': 'application/json' } })
+      },
+      commandRoute()
+    ])
+    const registry = await freshRegistry(fetch)
+    const result = await dispatchFunction(registry, 'music_play', { query: 'X', type: 'track' }, { deviceId: ':c:d:capsula_mini:test-564' })
+    ok(result.ok && result.response === 'Играет: X — Y')
+    const play = requests.find(request => request.url.includes('/v1/me/player/play'))
+    ok(play !== undefined && play.body === JSON.stringify({ context_uri: 'spotify:album:a', offset: { uri: 'spotify:track:abc' } }))
+  })
+
+  it('null entries in search items are skipped, not a crash (owner report 08.12.2026)', async () => {
+    const { fetch, requests } = makeFakeFetch([
+      deviceRoute([{ id: 'spotify-device-564', name: 'VK Capsula #564' }]),
+      searchRoute({ playlists: { items: [null, { uri: 'spotify:playlist:p', name: 'Cooking Music' }] } }),
+      commandRoute()
+    ])
+    const registry = await freshRegistry(fetch)
+    const result = await dispatchFunction(registry, 'music_play', { query: 'cooking', type: 'playlist' }, { deviceId: ':c:d:capsula_mini:test-564' })
+    ok(result.ok && result.response === 'Играет плейлист: Cooking Music')
+    ok(requests.some(request => request.url.includes('/v1/me/player/play')))
+  })
+
+  it('all-null items → «не нашла», no play call', async () => {
+    const { fetch, requests } = makeFakeFetch([
+      deviceRoute([{ id: 'spotify-device-564', name: 'VK Capsula #564' }]),
+      searchRoute({ playlists: { items: [null, null] } }),
+      commandRoute()
+    ])
+    const registry = await freshRegistry(fetch)
+    const result = await dispatchFunction(registry, 'music_play', { query: 'cooking', type: 'playlist' }, { deviceId: ':c:d:capsula_mini:test-564' })
+    ok(result.ok && result.response.includes('не нашла'))
+    ok(!requests.some(request => request.url.includes('/v1/me/player/play')))
   })
 
   it('type=playlist → first playlist, context_uri', async () => {
@@ -97,7 +183,7 @@ describe('music_play end-to-end (fake fetch)', () => {
       {
         match: url => url.pathname === '/v1/search',
         respond: url => {
-          seenQ = url.searchParams.get('q') ?? ''
+          if (seenQ === '') seenQ = url.searchParams.get('q') ?? '' // первый вызов — поиск фразы
           return new Response(JSON.stringify(SEARCH), { status: 200, headers: { 'content-type': 'application/json' } })
         }
       },
@@ -310,7 +396,7 @@ describe('failures: R8 texts (no URLs, Russian, dispatch never throws)', () => {
     const registry = await freshRegistry(fetch)
     const result = await dispatchFunction(registry, 'music_play', { query: 'Queen' }, { deviceId: ':c:d:capsula_mini:test-564' })
     ok(result.ok && result.response === 'Играет: X — Y')
-    ok(searchCalls === 2)
+    ok(searchCalls >= 2) // 429+retry на первом поиске + радио-поиск по артисту
   })
 
   it('429 with Retry-After > 5 s → refuse immediately (R8)', async () => {

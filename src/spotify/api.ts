@@ -39,6 +39,9 @@ export interface SearchItem {
   uri: string
   name: string
   artists?: Array<{ name: string }>
+  // track search hits carry the album (used to play the track IN the album
+  // context so next/previous walk the album instead of stopping — see buildPlayBody)
+  album?: { uri?: string | null }
 }
 
 export interface CurrentPlayback {
@@ -198,8 +201,10 @@ async function playbackCommand (
   // sometimes returns 202 for commands queued on a cold device)
 }
 
-/** PUT /v1/me/player/play — track via uris, artist/album/playlist via context_uri. */
-export function play (deps: SpotifyDeps, config: SpotifyApiConfig, deviceId: string, body: { uris?: string[]; context_uri?: string }): Promise<void> {
+/** PUT /v1/me/player/play — track via uris, artist/album/playlist via context_uri;
+ * track may carry album context + offset (see buildPlayBody). */
+export function play (deps: SpotifyDeps, config: SpotifyApiConfig, deviceId: string,
+  body: { uris?: string[]; context_uri?: string; offset?: { uri: string } }): Promise<void> {
   return playbackCommand(deps, config, 'PUT', '/me/player/play', deviceId, body)
 }
 

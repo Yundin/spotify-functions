@@ -89,9 +89,16 @@ export async function musicPlay (context: MusicContext, args: unknown): Promise<
   const picked = pickSearchResult(results, section)
   if (picked === undefined) return `Spotify: не нашла ${query}.`
 
-  const body = picked.item.uri.startsWith('spotify:track:')
-    ? { uris: [picked.item.uri] }
-    : { context_uri: picked.item.uri }
+  let body: PlayBody
+  if (picked.section === 'tracks') {
+    // продолжение «как у Spotify»: recommendations/radio API закрыты (удалены из
+    // Personal-tier reference 2026), собираем радио из живого поиска — трек + топ-треки
+    // исполнителя; фолбэк — альбом с offset, затем голый uris
+    const radio = await buildTrackRadioUris(context, picked.item)
+    body = radio !== undefined ? { uris: radio } : buildPlayBody(picked.item, picked.section)
+  } else {
+    body = buildPlayBody(picked.item, picked.section)
+  }
   await apiPlay(context.deps, context.api, target.device.id, body)
 
   if (picked.section === 'tracks') {
@@ -103,19 +110,80 @@ export async function musicPlay (context: MusicContext, args: unknown): Promise<
   return `Играет: ${picked.item.name}`
 }
 
+export interface PlayBody {
+  uris?: string[]
+  context_uri?: string
+  offset?: { uri: string }
+}
+
+/**
+ * Build the PUT /me/player/play body for non-track sections (artist/album/playlist):
+ * context_uri = the whole context (queue natural).
+ * For tracks buildTrackRadioUris usually wins; this is the fallback chain:
+ * ALBUM context + offset to the track (a bare `uris` context is one track with an
+ * empty queue — then «дальше» skips past it and playback stops; owner report,
+ * acceptance 08.12.2026). offset is documented for album/playlist contexts only
+ * (artist context + offset = 400, проверено). Fallback of the fallback: uris.
+ */
+export function buildPlayBody (item: SearchItem, section: PickedResult['section']): PlayBody {
+  if (section !== 'tracks') return { context_uri: item.uri }
+  const albumUri = item.album?.uri
+  if (typeof albumUri === 'string' && albumUri.startsWith('spotify:album:')) {
+    return { context_uri: albumUri, offset: { uri: item.uri } }
+  }
+  return { uris: [item.uri] }
+}
+
+/**
+ * Track radio from the ALIVE search endpoint (official, GET /search, limit ≤ 10):
+ * seed track first, then the artist's other tracks (search q=<artist> returns the
+ * popular ones, RU and EN — проверено live 08.12.2026). This is the closest legal
+ * equivalent of Spotify's song radio: the real recommendations/radio endpoints are
+ * removed from the Web API (reference pages 404; live: /recommendations 404,
+ * /artists/{id}/top-tracks 403 — Personal tier, 08.12.2026).
+ * Any search failure → undefined (caller falls back to album/uris).
+ */
+export async function buildTrackRadioUris (context: MusicContext, seed: SearchItem): Promise<string[] | undefined> {
+  const artistName = (seed.artists ?? []).map(artist => artist.name).find(name => name.length > 0)
+  if (artistName === undefined) return undefined
+  try {
+    const results = await search(context.deps, context.api, artistName, 'track')
+    const uris = (results?.tracks?.items ?? [])
+      .filter(item => item !== null && item !== undefined &&
+        typeof item.uri === 'string' && item.uri.length > 0 && item.uri !== seed.uri)
+      .map(item => item.uri)
+    if (uris.length === 0) return undefined
+    return [seed.uri, ...uris.slice(0, 9)]
+  } catch (error) {
+    logger.warn(`track radio search failed, falling back: ${error instanceof Error ? error.message : String(error)}`)
+    return undefined
+  }
+}
+
 export interface PickedResult {
   item: SearchItem
   section: 'albums' | 'artists' | 'playlists' | 'tracks'
 }
 
+/**
+ * Spotify sometimes puts NULL entries into search items (removed/unavailable
+ * playlists — owner report 08.12.2026: «найди плейлист» крашился на null[0]).
+ * Take the first entry that is a real item with a uri.
+ */
+function firstValid (items?: Array<SearchItem | null>): SearchItem | undefined {
+  return (items ?? []).find((item): item is SearchItem =>
+    item !== null && item !== undefined &&
+    typeof item.uri === 'string' && item.uri.length > 0)
+}
+
 export function pickSearchResult (results: unknown, section: string | undefined): PickedResult | undefined {
-  const sections = pickSections(results) as Record<string, SearchItem[] | undefined>
+  const sections = pickSections(results) as Record<string, Array<SearchItem | null> | undefined>
   if (section !== undefined) {
-    const first = sections[section]?.[0]
+    const first = firstValid(sections[section])
     return first !== undefined ? { item: first, section: section as PickedResult['section'] } : undefined
   }
   for (const key of DEFAULT_TYPE_PRIORITY) {
-    const first = sections[key]?.[0]
+    const first = firstValid(sections[key])
     if (first !== undefined) return { item: first, section: key }
   }
   return undefined
