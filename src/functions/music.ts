@@ -67,6 +67,21 @@ function artistNames (item: SearchItem): string {
   return (item.artists ?? []).map(artist => artist.name).filter(name => name.length > 0).join(', ')
 }
 
+/** Диагностика выдачи: сколько элементов, сколько null'ов, топ-5 имён — по каждой секции. */
+export function summarizeResults (results: unknown): string {
+  const data = (results ?? {}) as Record<string, { items?: Array<{ name?: string } | null> }>
+  const parts: string[] = []
+  for (const key of ['tracks', 'artists', 'playlists', 'albums']) {
+    const items = data[key]?.items
+    if (items === undefined) continue
+    const valid = items.filter(item => item !== null && item !== undefined)
+    const nulls = items.length - valid.length
+    const top = valid.slice(0, 5).map(item => `«${item.name ?? '?'}»`).join(' | ')
+    parts.push(`${key} ${valid.length}шт${nulls > 0 ? ` (+${nulls} null)` : ''}: ${top}`)
+  }
+  return parts.length > 0 ? parts.join('; ') : 'пусто'
+}
+
 /**
  * music_play (02-implement.md §4.5): resolveSpeaker → search → pick
  * (type hint, else track→artist→playlist) → play (transfer+play in one call).
@@ -86,6 +101,7 @@ export async function musicPlay (context: MusicContext, args: unknown): Promise<
   // мульти-type через запятую — только для дефолт-приоритета (D8)
   const types = type ?? 'track,artist,playlist'
   const results = await search(context.deps, context.api, query, types)
+  logger.info(`search «${query}» type=${types} market=${context.api.market}: ${summarizeResults(results)}`)
   const picked = pickSearchResult(results, section)
   if (picked === undefined) return `Spotify: не нашла ${query}.`
   logger.info(`music_play: picked ${picked.section} «${picked.item.name}» (search «${query}»)`)
