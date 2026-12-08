@@ -1,0 +1,17 @@
+# Маппинг двух капсул ↔ Spotify Connect-девайсы.
+# Калибровка и our-device_id — DECISIONS D6/D7 (specs/spotify-functions):
+#   капсула #564 = Spotify «VK Capsula #564»   (781ded…)
+#   капсула #653 = Spotify «VK Capsula Mini»   (2c94d5…)
+# Идентификаторы не секреты, но в код/тесты не вшиваются — только здесь.
+# names пока НЕ заполняются (D7: без голосовых имён; поле опционально).
+speakers:
+  - deviceId: ":c:d:capsula_mini:9804639bd5c20ddca000954408a460f1"
+    match: "VK Capsula"
+    spotifyDeviceId: "781ded979b6de0b70cb4553e908eadb38b429856"
+  - deviceId: ":c:d:capsula_mini:0c4beda2d8584f2e89d6337823ae6c5c"
+    match: "VK Capsula"
+    spotifyDeviceId: "2c94d5d2796c5321fbcd26492b34d6d3da1a7f10"
+
+spotify:
+  stateTtlSec: 5
+  market: RU
