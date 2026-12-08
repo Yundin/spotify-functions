@@ -95,7 +95,7 @@ export function searchRoute (results: object): FakeRoute {
     match: url => url.pathname === '/v1/search',
     respond: url => {
       ok(url.searchParams.get('market') === 'RU', 'search must carry an explicit market (from_token is dead)')
-      ok(url.searchParams.get('limit') === '5')
+      ok(url.searchParams.get('limit') === '10')
       const type = url.searchParams.get('type') ?? ''
       ok(['track', 'artist', 'album', 'playlist', 'track,artist,playlist'].includes(type),
         `search type must be singular or the default multi-type, got: ${type}`)

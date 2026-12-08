@@ -171,7 +171,10 @@ export async function search (
     query: {
       q: query,
       type: types,
-      limit: '5',
+      // актуальный диапазон API — 1–10 (было 1–50; limit>10 = 400 Invalid limit);
+      // 10 вместо 5: null-позиции персонализированной выдачи Spotify перемешиваются
+      // между запросами, при 5 первый валидный — монетка (кейс «classical music»)
+      limit: '10',
       market: config.market
     }
   })

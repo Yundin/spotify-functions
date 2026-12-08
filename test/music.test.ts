@@ -194,7 +194,7 @@ describe('music_play end-to-end (fake fetch)', () => {
     ok(seenQ === 'кино')
   })
 
-  it('search limit is 5 (spec §4.3)', async () => {
+  it('search limit is 10 (API range 1–10; больше валидных против null-перемешивания)', async () => {
     let seenLimit = ''
     const { fetch } = makeFakeFetch([
       deviceRoute([{ id: 'spotify-device-564', name: 'VK Capsula #564' }]),
@@ -209,7 +209,7 @@ describe('music_play end-to-end (fake fetch)', () => {
     ])
     const registry = await freshRegistry(fetch)
     await dispatchFunction(registry, 'music_play', { query: 'Queen' }, { deviceId: ':c:d:capsula_mini:test-564' })
-    ok(seenLimit === '5')
+    ok(seenLimit === '10')
   })
 
   it('album hint → albums section, context_uri', async () => {
