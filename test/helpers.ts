@@ -96,6 +96,9 @@ export function searchRoute (results: object): FakeRoute {
     respond: url => {
       ok(url.searchParams.get('market') === 'RU', 'search must carry an explicit market (from_token is dead)')
       ok(url.searchParams.get('limit') === '5')
+      const type = url.searchParams.get('type') ?? ''
+      ok(['track', 'artist', 'album', 'playlist', 'track,artist,playlist'].includes(type),
+        `search type must be singular or the default multi-type, got: ${type}`)
       return new Response(JSON.stringify(results), { status: 200, headers: { 'content-type': 'application/json' } })
     }
   }

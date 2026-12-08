@@ -82,7 +82,9 @@ export async function musicPlay (context: MusicContext, args: unknown): Promise<
   if (!target.ok) return target.text
 
   const section = type !== undefined ? SEARCH_SECTION_BY_TYPE[type] : undefined
-  const types = section ?? 'track,artist,playlist'
+  // тип для /v1/search — В ЕДИНСТВЕННОМ ЧИСЛЕ (track/artist/album/playlist);
+  // мульти-type через запятую — только для дефолт-приоритета (D8)
+  const types = type ?? 'track,artist,playlist'
   const results = await search(context.deps, context.api, query, types)
   const picked = pickSearchResult(results, section)
   if (picked === undefined) return `Spotify: не нашла ${query}.`

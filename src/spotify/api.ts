@@ -1,8 +1,9 @@
 import { getAccessToken, invalidateToken } from './auth.ts'
 import type { AuthConfig } from './auth.ts'
-import { fetchWithTimeout } from '../util.ts'
+import { fetchWithTimeout, HttpStatusError } from '../util.ts'
 import type { FetchLike } from '../util.ts'
 import { sleep } from '../util.ts'
+import { logger } from '../logger.ts'
 
 const API_BASE = 'https://api.spotify.com/v1'
 const API_TIMEOUT_MS = 10_000
@@ -102,6 +103,9 @@ export async function spotifyRequest<T = unknown> (
     // otherwise fall through: caller turns the 429 into a human-readable refusal
   }
 
+  // typed errors first (401/403/429 classes), then any other non-OK status
+  throwOnHttpError(response.status, path)
+
   const isJson = response.headers.get('content-type')?.includes('application/json') ?? false
   const body = isJson && response.status !== 204
     ? (await response.json()) as T
@@ -168,7 +172,11 @@ export async function search (
       market: config.market
     }
   })
-  throwOnHttpError(status, '/search')
+  if (status !== 200) {
+    // malformed type/params or API trouble — never pretend it was «not found»
+    logger.warn(`search failed: HTTP ${status} (q=${query}, type=${types})`)
+    throw new HttpStatusError(`${API_BASE}/search`, status)
+  }
   return body
 }
 
