@@ -1,0 +1,31 @@
+# Speakers mapping: which of OUR speakers (deviceId — from the admin API
+# `GET :31105/devices` on the host) corresponds to which Spotify Connect device.
+#
+#   deviceId        — our device_id (query `?device_id=`, admin API /devices);
+#                     injected into metadata.internal by the marusya-server patch
+#   match           — case-insensitive substring of the Spotify device name
+#                     (fallback only; two capsules may share a name — R9)
+#   spotifyDeviceId — calibrated exact Spotify device id (priority over match);
+#                     if set and absent from GET /v1/me/player/devices, the
+#                     speaker is considered OFF — no match fallback (so music
+#                     never starts on the wrong speaker)
+#   names           — optional voice names for «включи на кухне» (D7: NOT used
+#                     yet — leave unset; the field stays for the future)
+#
+# This example file has placeholder ids. The real config lives in the glue
+# repo (mounted :ro into the container) — see specs/spotify-functions DECISIONS.
+speakers:
+  - deviceId: "<our-device-id-1>"
+    match: "VK Capsula"
+    spotifyDeviceId: ""
+  - deviceId: "<our-device-id-2>"
+    match: "VK Capsula"
+    spotifyDeviceId: ""
+
+spotify:
+  # music_now state cache TTL (seconds) — state is fetched on EVERY phrase of
+  # BOTH speakers, the cache keeps us at most one Spotify call per 5 s (R4)
+  stateTtlSec: 5
+  # explicit market for /v1/search: `market=from_token` is dead (403
+  # Insufficient client scope — profile scopes removed from the Web API in 2025)
+  market: RU
