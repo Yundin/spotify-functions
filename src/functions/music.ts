@@ -88,7 +88,7 @@ export async function musicPlay (context: MusicContext, args: unknown): Promise<
   const results = await search(context.deps, context.api, query, types)
   const picked = pickSearchResult(results, section)
   if (picked === undefined) return `Spotify: не нашла ${query}.`
-
+  logger.info(`music_play: picked ${picked.section} «${picked.item.name}» (search «${query}»)`)
   let body: PlayBody
   if (picked.section === 'tracks') {
     // продолжение «как у Spotify»: recommendations/radio API закрыты (удалены из
